@@ -283,8 +283,20 @@
     }
     if (data.slides) {
       setBlock('blk-db', 'ok', data.slides.total + ' l\u00e2minas');
-      const failed = data.slides.failed || 0;
-      setBlock('blk-disk', failed > 0 ? 'atencao' : 'ok', data.slides.ready + ' prontas' + (failed > 0 ? ' \u00b7 ' + failed + ' com erro' : ''));
+    }
+    if (data.disk) {
+      // Free space: scanner drive (Motic folder) and Docker disk (BigTIFF temp)
+      const gb = (b) => (b / (1024 * 1024 * 1024)).toFixed(0);
+      const parts = [];
+      let worst = 'ok';
+      for (const [nome, d] of [['Scanner', data.disk.scanner], ['Docker', data.disk.data]]) {
+        if (!d) continue;
+        const freeGB = d.freeBytes / (1024 * 1024 * 1024);
+        const st = freeGB < 5 ? 'falha' : (freeGB < 20 || d.freePercent < 10) ? 'atencao' : 'ok';
+        if (st === 'falha' || (st === 'atencao' && worst === 'ok')) worst = st;
+        parts.push(nome + ' ' + gb(d.freeBytes) + ' de ' + gb(d.totalBytes) + ' GB livres');
+      }
+      if (parts.length) setBlock('blk-disk', worst, parts.join(' \u00b7 '));
     }
     if (data.jobs) {
       const total = (data.jobs.pending || 0) + (data.jobs.running || 0);
@@ -1089,6 +1101,33 @@
       if (stableDisplay) stableDisplay.textContent = cfg.stableSeconds;
     }
 
+    const cleanup = cfg.scannerCleanup || {};
+    const cleanupEnabled = $('#cfgCleanupEnabled');
+    if (cleanupEnabled) cleanupEnabled.value = cleanup.enabled === false ? 'false' : 'true';
+    const cleanupDays = $('#cfgCleanupDays');
+    if (cleanupDays) cleanupDays.value = cleanup.retentionDays || 7;
+    loadCleanupStatus();
+  }
+
+  // Last run of the scanner-folder cleanup, as its own row in Settings
+  async function loadCleanupStatus() {
+    try {
+      const res = await fetch('/v1/health');
+      if (!res.ok) return;
+      const c = (await res.json()).scannerCleanup;
+      if (!c) return;
+      if (c.error) {
+        setBlock('blk-cleanup', 'falha', c.error);
+      } else if (!c.enabled) {
+        setBlock('blk-cleanup', 'atencao', 'Desligada');
+      } else if (c.lastRun) {
+        const gb = ((c.totalFreedBytes || 0) / (1024 * 1024 * 1024)).toFixed(1).replace('.', ',');
+        const quando = new Date(c.lastRun).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        setBlock('blk-cleanup', 'ok', quando + ' \u00b7 ' + (c.totalDeleted || 0) + ' arquivos \u00b7 ' + gb + ' GB liberados');
+      }
+    } catch {
+      // keep "Ainda não rodou"
+    }
   }
 
   function initSettingsForm() {
@@ -1166,7 +1205,11 @@
             type: ($('#cfgScannerType') || {}).value || 'unknown'
           },
           stableSeconds: parseInt(($('#cfgStableSeconds') || {}).value, 10) || 10,
-          caseBaseRegex: undefined
+          caseBaseRegex: undefined,
+          scannerCleanup: {
+            enabled: (($('#cfgCleanupEnabled') || {}).value || 'true') === 'true',
+            retentionDays: parseInt(($('#cfgCleanupDays') || {}).value, 10) || 7,
+          }
         };
 
         try {

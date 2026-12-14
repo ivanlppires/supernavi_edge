@@ -4,6 +4,8 @@ import { dirname, join } from 'path';
 import { getTunnelStatus } from '../services/tunnel.js';
 import { getWatcherState } from '../services/watcher.js';
 import { getScannerState } from '../services/scanner-adapter.js';
+import { getCleanupState } from '../services/scanner-cleanup.js';
+import { edgeDiskUsage } from '../lib/disk-usage.js';
 import { getConfig } from '../lib/edge-config.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -46,6 +48,8 @@ export default async function healthRoutes(fastify) {
         totalDiscovered: scanner.totalDiscovered,
         error: scanner.error,
       },
+      scannerCleanup: getCleanupState(),
+      disk: await edgeDiskUsage(),
       config: {
         loaded: config.source !== 'defaults',
         source: config.source,

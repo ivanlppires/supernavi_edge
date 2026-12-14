@@ -51,7 +51,8 @@ services:
       - tiles_hot:/data/tiles_hot
       - ./db/migrations:/app/db/migrations:ro
       - ./config:/config
-      - ${SCANNER_DIR:-./data/scanner}:/scanner:ro
+      # read-write: the scanner-folder cleanup removes originals already in the cloud
+      - ${SCANNER_DIR:-./data/scanner}:/scanner
 
   # HTTPS Reverse Proxy for direct LAN access
   caddy:

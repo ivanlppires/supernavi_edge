@@ -266,6 +266,39 @@
           </div>
         </div>
 
+        <h2 class="secao">Limpeza da pasta do scanner</h2>
+        <div class="grupo">
+          <div class="linha">
+            <div></div>
+            <div class="linha-texto">
+              <span class="linha-titulo">Apagar originais já na nuvem</span>
+              <span class="linha-detalhe">Apaga o .svs da pasta do scanner. A lâmina segue abrindo pela nuvem.</span>
+            </div>
+            <div style="min-width:280px">
+              <select id="cfgCleanupEnabled" style="width:100%">
+                <option value="true">Ligada</option>
+                <option value="false">Desligada</option>
+              </select>
+            </div>
+          </div>
+          <div class="linha">
+            <div></div>
+            <div class="linha-texto">
+              <span class="linha-titulo">Esperar antes de apagar</span>
+              <span class="linha-detalhe">Contados do envio. Sem o original, não dá para reprocessar.</span>
+            </div>
+            <div style="min-width:280px; display:flex; align-items:center; gap:12px">
+              <input type="number" id="cfgCleanupDays" min="1" max="365" step="1" value="7" class="tnum" style="width:96px">
+              <span class="t-2">dias</span>
+            </div>
+          </div>
+          <div class="linha" id="blk-cleanup">
+            <span class="dot"></span>
+            <div class="linha-texto"><span class="linha-titulo">Última limpeza</span></div>
+            <span class="linha-fim block-detail" id="cleanupStatus">Ainda não rodou</span>
+          </div>
+        </div>
+
         <div class="form-actions">
           <button type="button" class="btn btn-primario" id="saveConfig">Salvar configuração</button>
           <span class="t-2" id="saveStatus"></span>

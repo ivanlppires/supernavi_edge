@@ -167,6 +167,8 @@ annotations, threads -- Per-slide collaboration
 - Never implement LIS/laudo logic (visualization tool only)
 - Slide names: OCR proposes, a person confirms; an unconfirmed name never reaches a PathoWeb case (incident 2026-09-04)
 - Node.js 20+, ES Modules (`"type": "module"`)
+- Scanner-folder cleanup (`api/src/services/scanner-cleanup.js`, 0.6.0): the API deletes the original SVS from the scanner folder `retentionDays` (default 7) after a BigTIFF upload is done; `.dsmeta`, derived files and Wasabi are untouched, `slides.raw_deleted_at` records it, and such slides can no longer be reprocessed. Configured in `edge-config.json` → `scannerCleanup` (Settings tab). This is why the API mounts `/scanner` read-write (the processor stays `:ro`). Never use `DELETE /v1/slides/:id` to free disk: it also deletes the slide from Wasabi.
+- `/v1/health` reports `disk` (free/total of the scanner drive and the Docker disk) and `scannerCleanup` (last run, files removed, errors).
 
 ## Testing
 

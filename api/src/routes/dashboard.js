@@ -5,6 +5,7 @@
 import { getTunnelStatus } from '../services/tunnel.js';
 import { getWatcherState } from '../services/watcher.js';
 import { getScannerState } from '../services/scanner-adapter.js';
+import { edgeDiskUsage } from '../lib/disk-usage.js';
 import { getConfig } from '../lib/edge-config.js';
 import { query } from '../db/index.js';
 
@@ -64,6 +65,7 @@ export default async function dashboardRoutes(fastify) {
       tunnel,
       watcher,
       scanner,
+      disk: await edgeDiskUsage(),
       config: {
         source: config.source,
         scannerType: config.scanner?.type,

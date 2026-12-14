@@ -44,7 +44,7 @@ export function buildFixtures(cenario = 'normal') {
   })) : [];
   const stuckSync = falhas ? [0, 1].map(i => ({ eventId: 500 + i, entityType: 'slide', entityId: id(80 + i), op: 'registered', attempts: 12 + i, lastError: 'ECONNRESET', createdAt: iso(200 + i * 30) })) : [];
   return {
-    health: { status: 'ok', version: '0.4.0', mode: 'local', tunnel: { configured: true, connected: !falhas, agentId: 'MAC01' }, watcher: { state: 'running', ingestDir: '/data/inbox' }, scanner: { enabled: true, state: falhas ? 'error' : 'running', error: falhas ? 'Pasta do scanner inacessível' : null, totalDiscovered: 119 } },
+    health: { status: 'ok', version: '0.4.0', mode: 'local', tunnel: { configured: true, connected: !falhas, agentId: 'MAC01' }, watcher: { state: 'running', ingestDir: '/data/inbox' }, scanner: { enabled: true, state: falhas ? 'error' : 'running', error: falhas ? 'Pasta do scanner inacessível' : null, totalDiscovered: 119 }, scannerCleanup: { enabled: true, retentionDays: 7, lastRun: iso(20), lastDeleted: 3, lastFreedBytes: 3.1 * 2 ** 30, totalDeleted: 38, totalFreedBytes: 41.7 * 2 ** 30, error: falhas ? 'A pasta do scanner não permite apagar arquivos (EROFS). Verifique se ela está montada sem :ro.' : null } },
     dashboard: {
       tunnel: { configured: true, connected: !falhas, agentId: 'MAC01' },
       watcher: { state: 'running', ingestDir: '/data/inbox' },
@@ -53,10 +53,14 @@ export function buildFixtures(cenario = 'normal') {
       slides: { total: vazio ? 0 : 119, ready: vazio ? 0 : 104, processing: vazio ? 0 : 1, queued: vazio ? 0 : 1, failed: falhas ? 3 : (vazio ? 0 : 1), withProblems: falhas ? 3 : 0 },
       jobs: { pending: vazio ? 0 : 3, running: vazio ? 0 : 1, active: vazio ? [] : [{ slide_id: id(3), original_filename: '_20260906091239.svs', type: 'BIGTIFF', status: 'running' }] },
       sync: { stuckCount: stuckSync.length },
+      disk: {
+        scanner: { freeBytes: (falhas ? 3 : 112) * 2 ** 30, totalBytes: 476 * 2 ** 30, freePercent: falhas ? 0.6 : 23.5 },
+        data: { freeBytes: 41 * 2 ** 30, totalBytes: 251 * 2 ** 30, freePercent: 16.3 },
+      },
     },
     slides: { items: slides }, pending: { total: pending.length, slides: pending },
     failures: { failures, stuckSync, total: failures.length, stuckSyncTotal: stuckSync.length },
-    config: { edgeKey: '', slidesDirHost: '/Volumes/Motic/Completed', scannerType: 'motic', stableSeconds: 15 },
+    config: { config: { cloud: { edgeKey: '' }, slidesDirHost: '/Volumes/Motic/Completed', scanner: { type: 'motic' }, stableSeconds: 15, scannerCleanup: { enabled: true, retentionDays: 7 } } },
   };
 }
 

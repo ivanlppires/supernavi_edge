@@ -24,6 +24,8 @@ const DEFAULTS = {
   stableSeconds: 15,
   caseBaseRegex: '^((?:AP|PA|IM)[\\s\\-_.]*\\d{6,12})',
   cloud: { tunnelUrl: '', edgeKey: '', agentId: '' },
+  // Remove the original SVS from the scanner folder N days after it is in the cloud
+  scannerCleanup: { enabled: true, retentionDays: 7 },
 };
 
 /**
@@ -157,6 +159,26 @@ export function validateConfig(raw) {
         errors.push('cloud.agentId must be 1-64 chars: alphanumeric, _ or -');
       } else {
         config.cloud.agentId = id;
+      }
+    }
+  }
+
+  if (raw.scannerCleanup !== undefined) {
+    if (typeof raw.scannerCleanup !== 'object' || raw.scannerCleanup === null) {
+      errors.push('scannerCleanup must be an object');
+    } else {
+      const sc = raw.scannerCleanup;
+      if (sc.enabled !== undefined) {
+        if (typeof sc.enabled !== 'boolean') errors.push('scannerCleanup.enabled must be true or false');
+        else config.scannerCleanup.enabled = sc.enabled;
+      }
+      if (sc.retentionDays !== undefined) {
+        const days = Number(sc.retentionDays);
+        if (!Number.isInteger(days) || days < 1 || days > 365) {
+          errors.push('scannerCleanup.retentionDays must be a whole number between 1 and 365');
+        } else {
+          config.scannerCleanup.retentionDays = days;
+        }
       }
     }
   }
