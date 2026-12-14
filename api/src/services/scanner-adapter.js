@@ -19,7 +19,7 @@ import { join, extname } from 'path';
 import { constants } from 'fs';
 import { hashFile } from '../lib/hash.js';
 import { parseDsmeta, parseMoticPath, findDsmetaDir } from '../lib/dsmeta-parser.js';
-import { createSlide, createJob, updateSlide, updateSlideOcr, deduplicateSlideLabel, setSlideReviewStatus, countPendingReviewSlides, getRecentMaxCaseBase } from '../db/slides.js';
+import { createSlide, createJob, getSlide, updateSlide, updateSlideOcr, deduplicateSlideLabel, setSlideReviewStatus, countPendingReviewSlides, getRecentMaxCaseBase } from '../db/slides.js';
 import { query } from '../db/index.js';
 import { ocrLabelDetailed, isOcrEnabled } from '../lib/label-ocr.js';
 import { isImplausiblyLowCaseNumber, parseCaseBase } from '../lib/case-plausibility.js';
@@ -88,6 +88,27 @@ async function processNewFile(filePath) {
   console.log(`[Scanner] Hashing ${filename}...`);
   const slideId = await hashFile(filePath);
   console.log(`[Scanner] ${filename} -> slideId: ${slideId.substring(0, 12)}...`);
+
+  // Same content already registered (by the inbox watcher, or the same file
+  // under another path): link this path and stop. Re-registering would reset
+  // the slide to queued and run the whole pipeline (and the upload) again.
+  const existing = await getSlide(slideId);
+  if (existing && existing.status !== 'failed') {
+    if (!existing.dsmeta_path) {
+      const dsmetaPath = await findDsmetaDir(filePath);
+      if (dsmetaPath) await updateSlideOcr(slideId, { dsmetaPath });
+    }
+    const pathInfo = parseMoticPath(filePath);
+    await insertScannerFile({
+      filePath,
+      slideId,
+      scannerBarcode: pathInfo?.barcode || existing.scanner_barcode || null,
+      scannerGuid: pathInfo?.guid || null,
+      scanDatetime: pathInfo?.scanDatetime || null,
+    });
+    console.log(`[Scanner] ${filename} is slide ${slideId.substring(0, 12)} already registered (${existing.status}); linked, not reprocessed`);
+    return slideId;
+  }
 
   let effectiveFilename = filename;
   let ocrStatus = null;

@@ -58,7 +58,9 @@ Remove `config/edge-config.json` e `docker-compose.override.yml`.
 docker compose up -d --build
 ```
 
-O `docker-compose.override.yml` gerado pelo setup monta a pasta do scanner como `/data/inbox` dentro do container.
+O `docker-compose.override.yml` gerado pelo setup monta a pasta do scanner como `/scanner` (leitura e escrita na API, só leitura no processor) e liga o scanner adapter (`SCANNER_ENABLED=true`). As lâminas são lidas no lugar, sem cópia em `data/raw`.
+
+Overrides gerados antes da 0.6.1 montavam a mesma pasta também como `/data/inbox`. Com isso, cada lâmina era copiada para `data/raw` (o dobro do espaço em disco) e processada duas vezes. A partir da 0.6.1 a API detecta a situação e deixa o watcher desligado (`watcher.state = "scanner_dir"` no `/v1/health`). Mesmo assim, rode `node setup.js --dir <pasta>` de novo ou remova a linha `/data/inbox` do override.
 
 ## 4. Verificar status
 

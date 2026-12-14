@@ -277,7 +277,7 @@
     }
     if (data.watcher) {
       const w = data.watcher;
-      const map = { running: ['ok', w.ingestDir || 'Monitorando'], needs_config: ['atencao', 'Precisa configurar'], dir_inaccessible: ['falha', 'Pasta inacess\u00edvel'] };
+      const map = { running: ['ok', w.ingestDir || 'Monitorando'], needs_config: ['atencao', 'Precisa configurar'], dir_inaccessible: ['falha', 'Pasta inacess\u00edvel'], scanner_dir: ['ok', 'Desligada: a pasta \u00e9 lida pelo scanner'] };
       const [state, detail] = map[w.state] || ['atencao', 'Parada'];
       setBlock('blk-watcher', state, detail);
     }

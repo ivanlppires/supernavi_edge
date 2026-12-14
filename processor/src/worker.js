@@ -10,6 +10,7 @@ import { getConfig as getWasabiConfig, getSlidePrefix } from './preview/wasabiUp
 import { uploadSlideToCloud } from './cloud-uploader.js';
 import { generateBigTIFF, cleanupBigTIFF, checkDiskSpace, calculateParallelSlots } from './bigtiff-generator.js';
 import { uploadBigTIFF } from './bigtiff-uploader.js';
+import { resolveBigtiffKey } from './lib/bigtiff-key.js';
 import { getEdgeKey, getCloudApiUrl } from './lib/config-reader.js';
 import { pipelineLog } from './lib/pipeline-log.js';
 import { copyLabelFromDsmeta, labelPhotoCandidates } from './lib/label-asset.js';
@@ -728,7 +729,7 @@ async function processJob(job) {
 
         // Phase 2: Upload BigTIFF to S3 via presigned multipart
         const slideRow = await getPool().query(
-          'SELECT original_filename, width, height, mpp, max_level FROM slides WHERE id = $1',
+          'SELECT original_filename, width, height, mpp, max_level, s3_bigtiff_key FROM slides WHERE id = $1',
           [job.slideId]
         );
         const slide = slideRow.rows[0];
@@ -743,11 +744,18 @@ async function processJob(job) {
           maxLevel: slide.max_level,
         });
 
+        // Without EDGE_KEY nothing went to the cloud; recording 'done' here
+        // would hide that and later let the cleanup delete the only original.
+        if (uploadResult.status === 'SKIPPED') {
+          throw new Error('EDGE_KEY não configurada: BigTIFF não foi enviado para a nuvem');
+        }
+        uploadResult.bigtiffKey = resolveBigtiffKey(uploadResult, slide.s3_bigtiff_key);
+
         // Phase 3: Update state
         await updateSlide(job.slideId, {
           tilegen_status: 'done',
           level_ready_max: job.maxLevel,
-          s3_bigtiff_key: uploadResult.bigtiffKey || null,
+          s3_bigtiff_key: uploadResult.bigtiffKey,
           cloud_upload_status: 'done',
           cloud_upload_mode: 'bigtiff',
           cloud_upload_at: new Date().toISOString(),

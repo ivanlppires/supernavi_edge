@@ -42,6 +42,16 @@ export async function insertScannerFile({ filePath, slideId, scannerBarcode, sca
 }
 
 /**
+ * True when the scanner adapter already registered a file for this slide.
+ * @param {string} slideId
+ * @returns {Promise<boolean>}
+ */
+export async function slideHasScannerFile(slideId) {
+  const result = await query('SELECT 1 FROM scanner_files WHERE slide_id = $1 LIMIT 1', [slideId]);
+  return result.rows.length > 0;
+}
+
+/**
  * Get all known scanner file paths (for bulk dedup check).
  * @returns {Promise<Set<string>>}
  */

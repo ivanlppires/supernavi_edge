@@ -61,7 +61,13 @@ describe('buildCandidatesQuery', () => {
     ]) {
       assert.ok(sql.includes(clause), `missing: ${clause}`);
     }
-    assert.deepEqual(params, [7, 50]);
+    assert.deepEqual(params, [7, 50, '/data/raw/']);
+  });
+
+  it('accepts the scanner file itself or the copy in the raw folder', () => {
+    const { sql, params } = buildCandidatesQuery(7, 50, '/data/raw/');
+    assert.match(sql, /sf\.file_path = s\.raw_path OR starts_with\(s\.raw_path, \$3\)/);
+    assert.equal(params[2], '/data/raw/');
   });
 });
 
@@ -81,15 +87,57 @@ describe('getCleanupSettings', () => {
 describe('runCleanupOnce (real filesystem)', () => {
   let scannerDir;
   let outsideDir;
+  let rawDir;
+  let emptyRaw;
 
   before(async () => {
     scannerDir = await mkdtemp(join(tmpdir(), 'cleanup-scanner-'));
     outsideDir = await mkdtemp(join(tmpdir(), 'cleanup-outside-'));
+    rawDir = await mkdtemp(join(tmpdir(), 'cleanup-raw-'));
+    emptyRaw = await mkdtemp(join(tmpdir(), 'cleanup-emptyraw-'));
+    await writeFile(join(rawDir, '.keep'), '');
   });
 
   after(async () => {
-    await rm(scannerDir, { recursive: true, force: true });
-    await rm(outsideDir, { recursive: true, force: true });
+    for (const d of [scannerDir, outsideDir, rawDir, emptyRaw]) {
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+
+  it('removes the copy in the raw folder, recording where it was', async () => {
+    const copy = join(rawDir, 'abc_slide.svs');
+    await writeFile(copy, Buffer.alloc(500));
+    await writeFile(join(scannerDir, 'present.txt'), '');
+    const db = fakeDb([{ id: 'abc', raw_path: copy }]);
+    const { entries, log } = fakeLog();
+    const r = await runCleanupOnce({ query: db.query, log, scannerDir, rawDir, retentionDays: 7 });
+
+    assert.equal(r.deleted, 1);
+    assert.equal(r.freedBytes, 500);
+    assert.equal(r.error, null);
+    assert.equal(await exists(copy), false);
+    assert.deepEqual(db.calls[1].params, ['abc']);
+    assert.match(entries[0][3], /cópia local \(raw\)/);
+  });
+
+  it('still cleans the raw folder when the scanner folder is unavailable, and says so', async () => {
+    const copy = join(rawDir, 'def_slide.svs');
+    await writeFile(copy, 'x');
+    const db = fakeDb([{ id: 'def', raw_path: copy }]);
+    const r = await runCleanupOnce({ query: db.query, log: async () => {}, scannerDir: join(outsideDir, 'nope'), rawDir });
+
+    assert.equal(r.deleted, 1);
+    assert.match(r.error, /Pasta do scanner inacessível/);
+  });
+
+  it('skips raw copies, marking nothing, when the raw folder looks unmounted', async () => {
+    const db = fakeDb([{ id: 'ghost', raw_path: join(emptyRaw, 'ghost.svs') }]);
+    const r = await runCleanupOnce({ query: db.query, log: async () => {}, scannerDir, rawDir: emptyRaw });
+
+    assert.equal(r.skipped, 1);
+    assert.equal(r.alreadyGone, 0);
+    assert.match(r.error, /raw\) vazia ou não montada/);
+    assert.equal(db.calls.length, 1, 'no UPDATE: an empty mount is not a deleted file');
   });
 
   it('removes the SVS, keeps .dsmeta, records the deletion', async () => {

@@ -12,9 +12,14 @@
  * the slide record, the derived files, the `.dsmeta` folder (label and slide
  * photos, a few KB) or anything in Wasabi.
  *
+ * Until 0.6.1 the installer also mounted the scanner folder as the watcher
+ * inbox, so most scanner slides were copied into RAW_DIR and their raw_path
+ * points to that copy. Such a copy is the slide's original just the same and
+ * is removed under the same rules.
+ *
  * A file is removed only when ALL hold:
- *   - it was discovered by the scanner adapter (scanner_files row with the
- *     same path) and lies inside SCANNER_DIR
+ *   - the slide came from the scanner (scanner_files row) and its raw_path is
+ *     either that scanner file inside SCANNER_DIR or the copy inside RAW_DIR
  *   - the slide is ready, BigTIFF pipeline, tilegen done, upload done, and
  *     has an s3_bigtiff_key
  *   - the upload finished more than retentionDays ago
@@ -36,6 +41,7 @@ export const CLEANUP_DEFAULTS = Object.freeze({ enabled: true, retentionDays: 7 
 const FIRST_RUN_DELAY_MS = 5 * 60 * 1000;
 const INTERVAL_MS = parseInt(process.env.SCANNER_CLEANUP_INTERVAL_MS || String(60 * 60 * 1000), 10);
 const BATCH_LIMIT = 500;
+const DEFAULT_RAW_DIR = process.env.RAW_DIR || '/data/raw';
 
 // Errors that mean "this folder cannot be written" — stop the run, don't retry each file.
 const READ_ONLY_CODES = new Set(['EROFS', 'EACCES', 'EPERM']);
@@ -84,7 +90,9 @@ export function isInsideDir(filePath, dir) {
 /**
  * SQL selecting slides whose original can be removed from the scanner folder.
  */
-export function buildCandidatesQuery(retentionDays, limit = BATCH_LIMIT) {
+export function buildCandidatesQuery(retentionDays, limit = BATCH_LIMIT, rawDir = DEFAULT_RAW_DIR) {
+  // Container path (POSIX); isInsideDir re-checks every row before deleting
+  const rawPrefix = rawDir.replace(/\/+$/, '') + '/';
   return {
     sql: `SELECT s.id, s.raw_path, s.original_filename, s.cloud_upload_at
             FROM slides s
@@ -98,13 +106,29 @@ export function buildCandidatesQuery(retentionDays, limit = BATCH_LIMIT) {
              AND s.cloud_upload_at IS NOT NULL
              AND s.cloud_upload_at < NOW() - make_interval(days => $1::int)
              AND EXISTS (SELECT 1 FROM scanner_files sf
-                          WHERE sf.slide_id = s.id AND sf.file_path = s.raw_path)
+                          WHERE sf.slide_id = s.id
+                            AND (sf.file_path = s.raw_path OR starts_with(s.raw_path, $3)))
              AND NOT EXISTS (SELECT 1 FROM jobs j
                               WHERE j.slide_id = s.id AND j.status IN ('queued', 'running'))
            ORDER BY s.cloud_upload_at
            LIMIT $2`,
-    params: [retentionDays, limit],
+    params: [retentionDays, limit, rawPrefix],
   };
+}
+
+/**
+ * Why a folder must not be cleaned now (missing, unreadable or empty — an
+ * unplugged drive or unshared volume would make every file look deleted).
+ * @returns {Promise<string|null>} null when the folder is usable
+ */
+async function folderProblem(dir, label, readdir) {
+  try {
+    const entries = await readdir(dir);
+    if (entries.length === 0) return `${label} vazia ou não montada (${dir}); limpeza adiada.`;
+    return null;
+  } catch (err) {
+    return `${label} inacessível (${dir}: ${err.code || err.message}); limpeza adiada.`;
+  }
 }
 
 /**
@@ -120,30 +144,41 @@ export async function runCleanupOnce({
   readdir = fsReaddir,
   log = pipelineLog,
   scannerDir = process.env.SCANNER_DIR || '/scanner',
+  rawDir = DEFAULT_RAW_DIR,
   retentionDays = CLEANUP_DEFAULTS.retentionDays,
 } = {}) {
   const result = { candidates: 0, deleted: 0, alreadyGone: 0, freedBytes: 0, failed: 0, skipped: 0, error: null };
 
   // A missing or empty mount (drive unplugged, volume not shared) would make
-  // every file look "already deleted". Do nothing unless the folder is there.
-  try {
-    const entries = await readdir(scannerDir);
-    if (entries.length === 0) {
-      result.error = `Pasta do scanner vazia ou não montada (${scannerDir}); limpeza adiada.`;
-      return result;
-    }
-  } catch (err) {
-    result.error = `Pasta do scanner inacessível (${scannerDir}: ${err.code || err.message}); limpeza adiada.`;
+  // every file look "already deleted". Only clean a folder that is there.
+  const locations = [
+    { dir: scannerDir, problem: await folderProblem(scannerDir, 'Pasta do scanner', readdir),
+      where: 'da pasta do scanner' },
+    { dir: rawDir, problem: await folderProblem(rawDir, 'Pasta de originais (raw)', readdir),
+      where: 'da cópia local (raw)' },
+  ];
+  const problems = locations.filter(l => l.problem).map(l => l.problem);
+  if (problems.length === locations.length) {
+    result.error = problems.join(' ');
     return result;
   }
+  // An unavailable scanner folder is always worth showing; an empty raw folder
+  // is normal (new installs), so it only counts when a slide needs it.
+  const reported = new Set(locations[0].problem ? [locations[0].problem] : []);
 
-  const { sql, params } = buildCandidatesQuery(retentionDays);
+  const { sql, params } = buildCandidatesQuery(retentionDays, BATCH_LIMIT, rawDir);
   const { rows } = await query(sql, params);
   result.candidates = rows.length;
 
   for (const row of rows) {
-    if (!isInsideDir(row.raw_path, scannerDir)) {
+    const loc = locations.find(l => isInsideDir(row.raw_path, l.dir));
+    if (!loc) {
       result.skipped++;
+      continue;
+    }
+    if (loc.problem) {
+      result.skipped++;
+      reported.add(loc.problem);
       continue;
     }
 
@@ -172,9 +207,12 @@ export async function runCleanupOnce({
         if (err.code === 'ENOENT') {
           gone = true;
         } else if (READ_ONLY_CODES.has(err.code)) {
-          result.error = `A pasta do scanner não permite apagar arquivos (${err.code}). Verifique se ela está montada sem :ro.`;
-          console.error(`[Cleanup] ${result.error}`);
-          break;
+          // The whole folder is read-only: stop trying it, go on with the other one
+          loc.problem = `A pasta ${loc.dir} não permite apagar arquivos (${err.code}). Verifique se ela está montada sem :ro.`;
+          console.error(`[Cleanup] ${loc.problem}`);
+          reported.add(loc.problem);
+          result.skipped++;
+          continue;
         } else {
           result.failed++;
           console.warn(`[Cleanup] unlink ${row.raw_path}: ${err.message}`);
@@ -186,16 +224,17 @@ export async function runCleanupOnce({
     await query('UPDATE slides SET raw_deleted_at = NOW() WHERE id = $1', [row.id]);
     if (gone) {
       result.alreadyGone++;
-      await log(row.id, 'cleanup', 'info', 'Original já não estava na pasta do scanner', { rawPath: row.raw_path });
+      await log(row.id, 'cleanup', 'info', `Original já não estava ${loc.where}`, { rawPath: row.raw_path });
     } else {
       result.deleted++;
       result.freedBytes += size;
       await log(row.id, 'cleanup', 'info',
-        `Original removido da pasta do scanner (lâmina na nuvem há mais de ${retentionDays} dias)`,
+        `Original removido ${loc.where} (lâmina na nuvem há mais de ${retentionDays} dias)`,
         { rawPath: row.raw_path, bytes: size });
     }
   }
 
+  if (reported.size) result.error = [...reported].join(' ');
   return result;
 }
 

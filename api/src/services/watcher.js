@@ -11,6 +11,8 @@ import { eventBus } from './events.js';
 import { parsePathologyFilename } from '../lib/filename-parser.js';
 import { loadConfig, getConfig } from '../lib/edge-config.js';
 import { pipelineLog } from './pipeline-log.js';
+import { slideHasScannerFile } from '../db/scanner.js';
+import { isSameDirectory } from '../lib/same-dir.js';
 
 // Supported formats by category
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
@@ -21,7 +23,10 @@ const SUPPORTED_EXTENSIONS = [...IMAGE_EXTENSIONS, ...WSI_EXTENSIONS];
 // Watcher state
 // ============================================================================
 
-let watcherState = 'stopped'; // 'running' | 'needs_config' | 'dir_inaccessible' | 'stopped'
+// 'running' | 'needs_config' | 'dir_inaccessible' | 'scanner_dir' | 'stopped'
+// scanner_dir: the inbox is the scanner folder, which the scanner adapter reads
+// in place — the watcher stays off so slides are not copied into raw/ twice.
+let watcherState = 'stopped';
 let watcherError = null;
 let watcherIngestDir = null;
 let dirHealthInterval = null;
@@ -152,6 +157,13 @@ async function processFile(filePath) {
     const slideId = await hashFile(filePath);
     console.log(`[ingest] ${originalName} -> slideId: ${slideId.substring(0, 12)}... (format: ${format})`);
 
+    // The scanner adapter already owns this slide and reads it in place; a copy
+    // in raw/ would double the disk use and re-run the whole pipeline.
+    if (await slideHasScannerFile(slideId)) {
+      console.log(`[ingest] ${originalName} already registered by the scanner adapter, skipping copy`);
+      return;
+    }
+
     // ── Step 1: commit raw file (copy + verify + atomic rename) ──
     const rawFileName = `${slideId}_${originalName}`;
     const rawPath = join(RAW_DIR, rawFileName);
@@ -175,6 +187,14 @@ async function processFile(filePath) {
     const rawStats = await stat(rawPath);
     if (rawStats.size !== srcSize) {
       throw new Error(`[ingest] Raw file verification failed after commit: expected=${srcSize} actual=${rawStats.size}`);
+    }
+
+    // The copy takes minutes; the scanner adapter may have registered the
+    // slide meanwhile. Drop our copy instead of overwriting its raw_path.
+    if (await slideHasScannerFile(slideId)) {
+      await unlink(rawPath).catch(() => {});
+      console.log(`[ingest] ${originalName} registered by the scanner adapter during the copy, discarded raw copy`);
+      return;
     }
 
     // ── Step 2: create DB record ──
@@ -343,6 +363,17 @@ export async function startWatcher() {
     console.warn(`[Watcher] ${watcherError}`);
     console.warn('[Watcher] API will start in NEEDS_CONFIG mode. Configure via POST /v1/admin/config or run setup.js');
     startDirHealthCheck(INGEST_DIR);
+    return null;
+  }
+
+  // The installer used to mount the scanner folder as the inbox too. The
+  // scanner adapter already reads it in place, so watching it here would copy
+  // every slide into raw/ (twice the disk) and process it twice.
+  const SCANNER_DIR = process.env.SCANNER_DIR || '/scanner';
+  if (process.env.SCANNER_ENABLED === 'true' && await isSameDirectory(INGEST_DIR, SCANNER_DIR)) {
+    watcherState = 'scanner_dir';
+    watcherError = null;
+    console.log(`[Watcher] ${INGEST_DIR} is the scanner folder (${SCANNER_DIR}); left to the scanner adapter, watcher off`);
     return null;
   }
 

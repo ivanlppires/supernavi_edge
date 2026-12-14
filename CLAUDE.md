@@ -168,6 +168,8 @@ annotations, threads -- Per-slide collaboration
 - Slide names: OCR proposes, a person confirms; an unconfirmed name never reaches a PathoWeb case (incident 2026-09-04)
 - Node.js 20+, ES Modules (`"type": "module"`)
 - Scanner-folder cleanup (`api/src/services/scanner-cleanup.js`, 0.6.0): the API deletes the original SVS from the scanner folder `retentionDays` (default 7) after a BigTIFF upload is done; `.dsmeta`, derived files and Wasabi are untouched, `slides.raw_deleted_at` records it, and such slides can no longer be reprocessed. Configured in `edge-config.json` → `scannerCleanup` (Settings tab). This is why the API mounts `/scanner` read-write (the processor stays `:ro`). Never use `DELETE /v1/slides/:id` to free disk: it also deletes the slide from Wasabi.
+- Since 0.6.1 the cleanup also removes the copy in `/data/raw` when a scanner slide's `raw_path` points there (overrides from older `setup.js` mounted the scanner folder as `/data/inbox` too, so the watcher copied every slide into raw and the pipeline ran twice). The scanner folder is read only by the scanner adapter: the watcher turns itself off when `/data/inbox` is the same folder as `/scanner` (`watcher.state = scanner_dir`), and neither ingester re-registers a slide the other already has.
+- `s3_bigtiff_key` must never be overwritten with null: a BIGTIFF re-run answered `ALREADY_READY` keeps the recorded key (`processor/src/lib/bigtiff-key.js`), and an upload `SKIPPED` for lack of `EDGE_KEY` fails the job instead of recording `done`.
 - `/v1/health` reports `disk` (free/total of the scanner drive and the Docker disk) and `scannerCleanup` (last run, files removed, errors).
 
 ## Testing
