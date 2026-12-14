@@ -133,6 +133,32 @@ describe('edge-config', () => {
     });
   });
 
+  describe('scannerCleanup', () => {
+    it('defaults to enabled, 7 days', () => {
+      const { valid, config } = validateConfig({});
+      assert.equal(valid, true);
+      assert.deepEqual(config.scannerCleanup, { enabled: true, retentionDays: 7 });
+    });
+
+    it('accepts a partial override', () => {
+      const { valid, config } = validateConfig({ scannerCleanup: { retentionDays: 30 } });
+      assert.equal(valid, true);
+      assert.deepEqual(config.scannerCleanup, { enabled: true, retentionDays: 30 });
+    });
+
+    it('rejects out-of-range days and non-boolean enabled', () => {
+      assert.equal(validateConfig({ scannerCleanup: { retentionDays: 0 } }).valid, false);
+      assert.equal(validateConfig({ scannerCleanup: { retentionDays: 2.5 } }).valid, false);
+      assert.equal(validateConfig({ scannerCleanup: { retentionDays: 400 } }).valid, false);
+      assert.equal(validateConfig({ scannerCleanup: { enabled: 'yes' } }).valid, false);
+    });
+
+    it('does not share the defaults object between calls', () => {
+      validateConfig({ scannerCleanup: { retentionDays: 30 } });
+      assert.equal(validateConfig({}).config.scannerCleanup.retentionDays, 7);
+    });
+  });
+
   describe('getConfig', () => {
     it('returns defaults when nothing loaded', () => {
       const config = getConfig();

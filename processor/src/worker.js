@@ -455,8 +455,9 @@ async function processJob(job) {
       try {
         // Regenerate thumbnail from raw file before re-uploading
         const db = await getPool();
-        const slideRow = await db.query('SELECT raw_path, format FROM slides WHERE id = $1', [job.slideId]);
-        const rawPath = slideRow.rows[0]?.raw_path;
+        const slideRow = await db.query('SELECT raw_path, format, raw_deleted_at FROM slides WHERE id = $1', [job.slideId]);
+        // Original removed by the scanner-folder cleanup: keep the existing thumb
+        const rawPath = slideRow.rows[0]?.raw_deleted_at ? null : slideRow.rows[0]?.raw_path;
         const format = slideRow.rows[0]?.format || '';
         const isWSI = WSI_FORMATS.includes(format.toLowerCase());
 

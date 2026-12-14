@@ -38,6 +38,9 @@ export default async function adminRoutes(fastify) {
     if (patch.cloud && current.cloud) {
       merged.cloud = { ...current.cloud, ...patch.cloud };
     }
+    if (patch.scannerCleanup && typeof patch.scannerCleanup === 'object') {
+      merged.scannerCleanup = { ...(current.scannerCleanup || {}), ...patch.scannerCleanup };
+    }
 
     // Validate
     const { valid, errors, config: validated } = validateConfig(merged);
@@ -163,7 +166,9 @@ export default async function adminRoutes(fastify) {
     let slides;
     try {
       const result = await getPool().query(
-        "SELECT id, original_filename FROM slides WHERE status = 'ready'",
+        // Slides whose original was removed by the scanner-folder cleanup can't
+        // rebuild a preview (it reads the SVS); their published preview stays.
+        "SELECT id, original_filename FROM slides WHERE status = 'ready' AND raw_deleted_at IS NULL",
       );
       slides = result.rows;
     } catch {

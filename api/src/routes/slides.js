@@ -132,7 +132,8 @@ export default async function slidesRoutes(fastify) {
         externalCaseBase: s.external_case_base || null,
         externalSlideLabel: s.external_slide_label || null,
         hasLabel: !!s.dsmeta_path,
-        hasRawFile: !!s.raw_path,
+        hasRawFile: !!s.raw_path && !s.raw_deleted_at,
+        rawDeletedAt: s.raw_deleted_at || null,
         pipelineMode: s.pipeline_mode || null,
         tilegenStatus: s.tilegen_status || null,
         cloudUploadStatus: s.cloud_upload_status || null,
@@ -615,6 +616,15 @@ export default async function slidesRoutes(fastify) {
     if (!slide.raw_path) {
       reply.code(400);
       return { error: 'No raw file path recorded for this slide' };
+    }
+
+    if (slide.raw_deleted_at) {
+      reply.code(400);
+      return {
+        error: 'O arquivo original foi removido da pasta do scanner depois de chegar à nuvem. Para reprocessar, digitalize a lâmina de novo.',
+        rawPath: slide.raw_path,
+        rawDeletedAt: slide.raw_deleted_at,
+      };
     }
 
     try {
