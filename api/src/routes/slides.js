@@ -12,6 +12,7 @@ import { parseCaseBase } from '../lib/case-plausibility.js';
 import { resolveLabelImagePath } from '../lib/label-image.js';
 import { stat } from 'fs/promises';
 import { pipelineLog } from '../services/pipeline-log.js';
+import { isInsideDir } from '../services/scanner-cleanup.js';
 
 const DERIVED_DIR = process.env.DERIVED_DIR || '/data/derived';
 const TILES_HOT_DIR = process.env.TILES_HOT_DIR || '/data/tiles_hot';
@@ -704,8 +705,12 @@ export default async function slidesRoutes(fastify) {
         await rm(derivedPath, { recursive: true, force: true });
         console.log(`Deleted derived files: ${derivedPath}`);
 
-        // Delete raw file if exists
-        if (slide.raw_path) {
+        // Delete raw file if exists — but never the scanner's original: the
+        // scanner folder is writable only for the retention-checked cleanup
+        // (scanner-cleanup.js), and this route is reachable without auth on the LAN.
+        if (slide.raw_path && isInsideDir(slide.raw_path, process.env.SCANNER_DIR || '/scanner')) {
+          console.log(`Kept scanner original: ${slide.raw_path}`);
+        } else if (slide.raw_path) {
           await rm(slide.raw_path, { force: true });
           console.log(`Deleted raw file: ${slide.raw_path}`);
         }
